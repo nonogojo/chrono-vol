@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chrono Vol</title>
+<style>
+*{box-sizing:border-box}body{background:#091829;color:#eef6ff;font:16px system-ui;margin:0}main{max-width:640px;margin:6vh auto;padding:20px}header,li,section{display:flex;align-items:center;justify-content:space-between;gap:8px}header{color:#61e5cb;letter-spacing:2px;font-weight:bold}article{background:#142a40;border:1px solid #28465c;padding:6%;border-radius:24px;margin:28px 0;text-align:center}time,output,b{font-family:monospace;font-variant-numeric:tabular-nums}output{display:block;font-size:clamp(28px,8vw,68px);margin:18px 0 32px}button{background:#264863;color:white;border:0;border-radius:12px;padding:14px 10px;font:inherit;cursor:pointer}article button{flex:1}#toggle{background:#61e5cb;color:#072132;font-weight:bold}button:disabled{opacity:.45;cursor:default}section{flex-wrap:wrap}ol{padding:0}li{border-bottom:1px solid #28465c;padding:16px 0}small,p{color:#afc5da}h1{font-size:20px}
+</style>
+<main>
+<header>✈ CHRONO VOL <time id="utc"></time></header>
+<article><small id="state">Prêt au départ</small><output id="timer" aria-live="off"></output>
+<section><button id="toggle">Démarrer</button><button id="lap">Étape</button><button id="reset">Effacer</button></section></article>
+<section><h1>Journal des étapes</h1><button id="csv">Exporter en CSV</button></section>
+<p id="hint">Appuie sur Étape pour enregistrer un temps intermédiaire. Les pauses sont exclues.</p>
+<ol id="log"></ol>
+<small>Usage pédagogique uniquement. Données locales. Télécharge ce fichier HTML et ouvre-le dans ton navigateur pour l’utiliser hors ligne.</small>
+</main>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const fresh = () => ({start:null, total:0, marks:[]});
+let s = fresh();
+try { s = JSON.parse(localStorage.getItem('chrono-vol-v1')) || fresh(); } catch {}
+const running = () => s.start !== null;
+const elapsed = () => s.total + (running() ? Math.max(0,Date.now()-s.start) : 0);
+const pad = n => String(n).padStart(2,'0');
+function format(ms) {
+  const sec = Math.floor(ms/1000);
+  return [Math.floor(sec/3600), Math.floor(sec/60)%60, sec%60].map(pad).join(':') + '.' + Math.floor(ms/100)%10;
+}
+function tick() {
+  el('utc').textContent = new Date().toISOString().slice(11,19)+' UTC';
+  el('timer').textContent = format(elapsed());
+}
+function update() {
+  try { localStorage.setItem('chrono-vol-v1',JSON.stringify(s)); } catch { el('hint').textContent='Sauvegarde indisponible. Exporte tes étapes avant de quitter.'; }
+  el('toggle').textContent = running() ? 'Pause' : s.total ? 'Reprendre' : 'Démarrer';
+  el('state').textContent = running() ? 'En cours' : s.total ? 'En pause' : 'Prêt au départ';
+  el('lap').disabled = !running();
+  el('reset').disabled = !(running() || s.total || s.marks.length);
+  el('csv').disabled = !s.marks.length;
+  el('log').replaceChildren();
+  s.marks.forEach((m,i) => {
+    const row = document.createElement('li');
+    row.textContent = 'Étape '+(i+1)+' · '+m.utc.slice(11,19)+' UTC';
+    const duration = document.createElement('b');
+    duration.textContent = format(m.total-(s.marks[i-1]?.total || 0));
+    row.append(duration);
+    el('log').prepend(row);
+  });
+  tick();
+}
+el('toggle').onclick = () => {
+  if (running()) { s.total = elapsed(); s.start = null; }
+  else s.start = Date.now();
+  update();
+};
+el('lap').onclick = () => {
+  s.marks.push({utc:new Date().toISOString(), total:elapsed()});
+  update();
+};
+el('reset').onclick = () => {
+  if (confirm('Effacer le chrono et toutes les étapes ?')) { s = fresh(); update(); }
+};
+el('csv').onclick = () => {
+  const rows = ['Etape,UTC,Duree_ms,Cumul_ms'];
+  s.marks.forEach((m,i) => rows.push([i+1,m.utc,m.total-(s.marks[i-1]?.total || 0),m.total].join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.join('\r\n')],{type:'text/csv'}));
+  a.download = 'chrono-vol.csv';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href),1000);
+};
+update();
+setInterval(tick,100);
+</script>
+</html>
